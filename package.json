@@ -1,0 +1,25 @@
+{
+  "name": "lemon-muisc-ext",
+  "version": "1.0.0",
+  "description": "Standalone Subsonic API compatibility proxy for lemon-music (protocol translation layer)",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "subsonic",
+    "opensubsonic",
+    "lemon-music",
+    "proxy",
+    "music"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}

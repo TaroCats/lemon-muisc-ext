@@ -1,0 +1,17 @@
+services:
+  lemon-music-ext:
+    image: ghcr.io/tarocats/lemon-muisc-ext:latest
+    container_name: lemon-music-ext
+    ports:
+      - "7984:7984"
+    restart: unless-stopped
+    environment:
+      LEMON_HOST: http://lemon-music:7983  # 改成你的 lemon-music 地址
+      LEMON_USER: admin123
+      LEMON_PASS: admin123
+      PORT: "7984"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:7984/rest/ping.view"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
