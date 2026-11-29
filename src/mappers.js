@@ -29,6 +29,19 @@ export const UNKNOWN_ALBUM = '未知专辑';
 export const UNKNOWN_ARTIST = '未知艺术家';
 
 /**
+ * 安全的 decodeURIComponent（畸形百分号编码不抛异常，原样返回）。
+ * @param {string} s
+ * @returns {string}
+ */
+function safeDecode(s) {
+  try {
+    return decodeURIComponent(String(s || ''));
+  } catch {
+    return String(s || '');
+  }
+}
+
+/**
  * 生成歌手 ID。
  * @param {string} name 歌手名
  * @returns {string}
@@ -44,7 +57,7 @@ export function encodeArtistId(name) {
  */
 export function decodeArtistId(id) {
   const s = String(id || '');
-  return decodeURIComponent(s.startsWith('ar-') ? s.slice(3) : s);
+  return safeDecode(s.startsWith('ar-') ? s.slice(3) : s);
 }
 
 /**
@@ -67,11 +80,11 @@ export function decodeAlbumId(id) {
   if (s.startsWith('al-')) s = s.slice(3);
   const idx = s.indexOf('::');
   if (idx < 0) {
-    return { artist: decodeURIComponent(s), album: '' };
+    return { artist: safeDecode(s), album: '' };
   }
   return {
-    artist: decodeURIComponent(s.slice(0, idx)),
-    album: decodeURIComponent(s.slice(idx + 2)),
+    artist: safeDecode(s.slice(0, idx)),
+    album: safeDecode(s.slice(idx + 2)),
   };
 }
 

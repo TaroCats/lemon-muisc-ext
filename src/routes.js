@@ -275,10 +275,16 @@ export function createRoutes(lemon) {
     else if (type === 'alphabeticalByArtist') sort = 'artist';
     else sort = 'recent';
 
-    // 拉足够多的专辑做 offset/size 切片（lemon-music 单页上限 200）
-    const fetchLimit = Math.min(200, offset + size);
-    const r = await lemon.getAlbums({ limit: fetchLimit, sort });
-    let list = r.data || [];
+    // 拉足够多的专辑做 offset/size 切片（lemon-music 单页上限 200，翻页最多 5 页）
+    const needed = offset + size;
+    const collected = [];
+    for (let page = 1; page <= 5 && collected.length < needed; page += 1) {
+      const r = await lemon.getAlbums({ limit: 200, sort, page });
+      const items = r.data || [];
+      collected.push(...items);
+      if (items.length < 200) break;
+    }
+    let list = collected;
 
     if (type === 'random') {
       list = shuffle(list);

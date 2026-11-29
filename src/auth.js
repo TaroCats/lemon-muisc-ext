@@ -36,15 +36,24 @@ function extractEndpoint(req) {
 }
 
 /**
+ * 取参数第一个值（重复参数会被 Express 解析为数组）。
+ * @param {*} v
+ * @returns {*}
+ */
+function firstValue(v) {
+  return Array.isArray(v) ? v[0] : v;
+}
+
+/**
  * 解析并验证 Subsonic 鉴权参数。
  * @param {object} params 合并后的 query/body 参数
  * @returns {{ ok: true } | { ok: false, code: number, message: string }}
  */
 function authenticate(params) {
-  const username = String(params.u || '').trim();
-  const passwordRaw = String(params.p || '');
-  const token = String(params.t || '').trim();
-  const salt = String(params.s || '').trim();
+  const username = String(firstValue(params.u) ?? '').trim();
+  const passwordRaw = String(firstValue(params.p) ?? '');
+  const token = String(firstValue(params.t) ?? '').trim();
+  const salt = String(firstValue(params.s) ?? '').trim();
 
   if (!username) {
     return { ok: false, code: ERR.MISSING_PARAM, message: 'Required parameter u is missing.' };

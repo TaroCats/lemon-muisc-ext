@@ -30,13 +30,11 @@ async function main() {
     password: config.lemonPass,
   });
 
-  // 启动时自动登录；失败不阻断启动（请求时会自动重试登录）
-  try {
-    await lemon.login();
-    console.log(`[lemon-muisc-ext] 已登录 lemon-music: ${config.lemonHost}`);
-  } catch (e) {
-    console.warn(`[lemon-muisc-ext] 启动登录失败（将在请求时重试）: ${e.message}`);
-  }
+  // 启动时预登录：后台进行、绝不阻断监听（请求路径会按需重试登录）
+  lemon.login().then(
+    () => console.log(`[lemon-muisc-ext] 已登录 lemon-music: ${config.lemonHost}`),
+    (e) => console.warn(`[lemon-muisc-ext] 启动登录失败（将在请求时重试）: ${e.message}`),
+  );
 
   const app = express();
   app.disable('x-powered-by');

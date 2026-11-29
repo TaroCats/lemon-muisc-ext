@@ -5,7 +5,17 @@
  *   - 启动时（或首次请求时）自动登录获取 session token
  *   - 所有请求自动携带 `Authorization: Bearer <token>`
  *   - 遇到 401 自动重新登录并重试一次
+ *   - 所有上游 fetch 均带超时，避免上游挂起时拖死代理
  */
+
+/** 登录超时（毫秒） */
+const LOGIN_TIMEOUT_MS = 15000;
+
+/** API 请求整体超时（毫秒，JSON 响应应远快于此） */
+const REQUEST_TIMEOUT_MS = 20000;
+
+/** 音频流响应头超时（毫秒；body 一旦开始传输则不限时） */
+const STREAM_HEADER_TIMEOUT_MS = 30000;
 
 /** lemon-music API 调用错误 */
 export class LemonApiError extends Error {
@@ -20,6 +30,25 @@ export class LemonApiError extends Error {
     this.status = status;
     this.code = code;
   }
+}
+
+/**
+ * 将 fetch 抛出的超时/网络错误转换为 LemonApiError。
+ * @param {*} e 原始错误
+ * @param {string} what 出错场景描述
+ * @returns {LemonApiError}
+ */
+function wrapFetchError(e, what) {
+  if (e instanceof LemonApiError) return e;
+  const name = String(e?.name || '');
+  if (name === 'TimeoutError' || name === 'AbortError') {
+    return new LemonApiError(`lemon-music ${what}超时`, 504, 'UPSTREAM_TIMEOUT');
+  }
+  return new LemonApiError(
+    e?.message === 'fetch failed' ? `lemon-music ${what}失败：无法连接上游` : (e?.message || `lemon-music ${what}失败`),
+    502,
+    'UPSTREAM_UNREACHABLE',
+  );
 }
 
 /** lemon-music API 客户端 */
@@ -41,22 +70,43 @@ export class LemonClient {
     this.token = '';
     /** @type {object|null} */
     this.user = null;
+    /** @type {Promise<object>|null} 进行中的登录（并发去重） */
+    this.loginPromise = null;
   }
 
   /**
-   * 登录 lemon-music 并缓存 session token。
+   * 登录 lemon-music 并缓存 session token（并发调用共享同一次登录）。
    * @returns {Promise<object>} 登录响应
    */
-  async login() {
-    const res = await fetch(`${this.host}/api/v1/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username: this.username,
-        password: this.password,
-        remember: true,
-      }),
-    });
+  login() {
+    if (!this.loginPromise) {
+      this.loginPromise = this.doLogin().finally(() => {
+        this.loginPromise = null;
+      });
+    }
+    return this.loginPromise;
+  }
+
+  /**
+   * 执行实际登录请求（带超时）。
+   * @returns {Promise<object>}
+   */
+  async doLogin() {
+    let res;
+    try {
+      res = await fetch(`${this.host}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: this.username,
+          password: this.password,
+          remember: true,
+        }),
+        signal: AbortSignal.timeout(LOGIN_TIMEOUT_MS),
+      });
+    } catch (e) {
+      throw wrapFetchError(e, '登录');
+    }
     const text = await res.text();
     let body = {};
     try {
@@ -100,12 +150,17 @@ export class LemonClient {
     await this.ensureToken();
     const url = path.startsWith('http') ? path : `${this.host}${path}`;
     const initHeaders = { Authorization: `Bearer ${this.token}`, ...headers };
-    const init = { method, headers: initHeaders };
+    const init = { method, headers: initHeaders, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) };
     if (body !== undefined) {
       initHeaders['Content-Type'] = initHeaders['Content-Type'] || 'application/json';
       init.body = typeof body === 'string' ? body : JSON.stringify(body);
     }
-    const res = await fetch(url, init);
+    let res;
+    try {
+      res = await fetch(url, init);
+    } catch (e) {
+      throw wrapFetchError(e, '请求');
+    }
     if (res.status === 401 && retry) {
       if (res.body) {
         try {
@@ -229,6 +284,8 @@ export class LemonClient {
 
   /**
    * 打开音频/图片流（可带 Range）。
+   * 仅对响应头做超时保护（上游挂起不回包时失败）；body 一旦开始传输则不限时，
+   * 避免长音频流被整体超时打断。
    * @param {string} urlOrPath 完整 URL 或以 / 开头的相对路径
    * @param {string} [rangeHeader] Range 请求头值
    * @returns {Promise<Response>} fetch Response（调用方负责消费/关闭 body）
@@ -238,7 +295,18 @@ export class LemonClient {
     const url = urlOrPath.startsWith('http') ? urlOrPath : `${this.host}${urlOrPath}`;
     const headers = { Authorization: `Bearer ${this.token}` };
     if (rangeHeader) headers.Range = rangeHeader;
-    return fetch(url, { headers });
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), STREAM_HEADER_TIMEOUT_MS);
+    try {
+      const res = await fetch(url, { headers, signal: controller.signal });
+      // 响应头已到达，解除超时，允许 body 长时间传输
+      clearTimeout(timer);
+      return res;
+    } catch (e) {
+      clearTimeout(timer);
+      throw wrapFetchError(e, '音频流');
+    }
   }
 
   /**
