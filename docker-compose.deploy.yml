@@ -1,0 +1,50 @@
+# ============================================================
+# 柠檬音乐 · 一键部署 Compose（面向最终用户）
+#
+# 使用方法：
+#   docker compose -f docker-compose.deploy.yml up -d
+#
+# 更新版本：
+#   docker compose -f docker-compose.deploy.yml pull
+#   docker compose -f docker-compose.deploy.yml up -d
+#
+# 浏览器访问：http://服务器IP:7983
+#
+# 首次部署请先创建数据目录（或让 Docker 自动创建）：
+#   mkdir -p data/music data/downloads data/config
+# ============================================================
+
+services:
+  lemon-music:
+    # 镜像地址（GHCR）；国内网络可改用镜像加速前缀，如 ghcr.1ms.run/tarocats/lemon-muisc-ext:latest
+    image: ghcr.io/tarocats/lemon-muisc-ext:latest
+    container_name: lemon-music
+    ports:
+      # 宿主机端口:容器端口 — 只需改左边即可换外部访问端口
+      - "7983:7983"
+    restart: unless-stopped
+    environment:
+      # 容器内监听端口，需与上方 ports 右侧一致
+      PORT: "7983"
+      # 容器内下载目录
+      DOWNLOAD_PATH: /downloads
+      # 容器内配置与数据库目录
+      CONFIG_PATH: /config
+      # ── 可选配置（按需取消注释） ──
+      # MUSIC_HOST_PATH: /volume1/music         # 界面展示用的宿主机音乐路径
+      # DOWNLOADS_HOST_PATH: /volume1/downloads # 界面展示用的宿主机下载路径
+      # LEMON_PUBLIC_URL: http://192.168.1.8:7983  # DLNA 投屏拉流地址
+    volumes:
+      # 音乐库目录 — 左边改成你的歌曲所在宿主机路径
+      - ./data/music:/music
+      # 下载保存目录
+      - ./data/downloads:/downloads
+      # 配置与数据库（更新镜像时保留，不要删）
+      - ./data/config:/config
+    healthcheck:
+      # Subsonic ping 端点，无鉴权可访问
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:7983/rest/ping.view"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

@@ -33,6 +33,7 @@ loadLocalEnvFile()
 import { initDB, getDB } from './db.js'
 import { migrateFilePaths } from './utils/filePaths.js'
 import { apiRouter } from './routes/index.js'
+import { subsonicRouter } from './routes/subsonic/index.js'
 import { apiVersionHeader } from './routes/openApi.js'
 import { initDownloadQueue } from './routes/download.js'
 import { setupWebSocket } from './ws.js'
@@ -116,6 +117,9 @@ try {
 // 兼容 Web：/api；开放客户端优先：/api/v1（同一路由器）
 app.use('/api/v1', apiRouter)
 app.use('/api', apiRouter)
+
+// Subsonic API 兼容层（/rest/*），供 Ultrasonic / play:Sub / Symfonium 等客户端直连
+app.use('/rest', subsonicRouter)
 
 const publicDir = path.join(__dirname, '..', 'dist', 'public')
 const publicIndex = path.join(publicDir, 'index.html')

@@ -1,0 +1,133 @@
+name: Docker Matrix Build
+
+# 矩阵原生构建：amd64 / arm64 各自跑在原生 runner，无 QEMU，编译快 10x+
+# 触发：push 到 main 或手动 workflow_dispatch
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  # GHCR 镜像名必须小写
+  IMAGE_NAME: tarocats/lemon-muisc-ext
+
+jobs:
+  # ──────────────────────────────────────────────
+  # 阶段一：按架构并行构建，推 digest
+  # ──────────────────────────────────────────────
+  build:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+            arch: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm   # GitHub 原生 ARM runner，不用 QEMU
+            arch: arm64
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 日活配置：Secrets 存在则注入；不存在则写空占位，避免 Dockerfile COPY 失败
+      - name: Inject DAU env for Docker image
+        env:
+          LEMON_DAU_URL: ${{ secrets.LEMON_DAU_URL }}
+          LEMON_DAU_TOKEN: ${{ secrets.LEMON_DAU_TOKEN }}
+        run: |
+          if [ -n "$LEMON_DAU_URL" ] && [ -n "$LEMON_DAU_TOKEN" ]; then
+            printf 'LEMON_DAU_URL=%s\nLEMON_DAU_TOKEN=%s\n' "$LEMON_DAU_URL" "$LEMON_DAU_TOKEN" > dau.release.env
+            chmod 600 dau.release.env
+            echo "DAU secrets injected into dau.release.env"
+          else
+            echo "# placeholder — no DAU secrets configured" > dau.release.env
+            echo "DAU secrets not found; wrote empty placeholder (DAU reporting disabled)"
+          fi
+
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+          # 只推 digest，不打 tag；最终 tag 由 manifest job 统一创建
+          outputs: type=image,"name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}",push-by-digest=true,name-canonical=true,push=true
+
+      - name: Export digest to file
+        run: |
+          mkdir -p /tmp/digests
+          digest="${{ steps.build.outputs.digest }}"
+          touch "/tmp/digests/${digest#sha256:}"
+
+      - name: Upload digest artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # ──────────────────────────────────────────────
+  # 阶段二：合并两个架构 → 多平台 manifest list
+  # ──────────────────────────────────────────────
+  manifest:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout (read package version)
+        uses: actions/checkout@v4
+
+      - name: Download digests
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/digests
+          pattern: digest-*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Read package version
+        id: ver
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Create multi-arch manifest list and push
+        working-directory: /tmp/digests
+        run: |
+          IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
+          TAGS="-t ${IMAGE}:latest -t ${IMAGE}:${{ steps.ver.outputs.version }} -t ${IMAGE}:sha-${GITHUB_SHA::7}"
+          DIGESTS=$(printf "${IMAGE}@sha256:%s " *)
+          echo "Creating manifest: ${TAGS}"
+          docker buildx imagetools create ${TAGS} ${DIGESTS}
+
+      - name: Inspect image
+        run: |
+          docker buildx imagetools inspect "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest"
