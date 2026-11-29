@@ -29,15 +29,15 @@ export const UNKNOWN_ALBUM = '未知专辑';
 export const UNKNOWN_ARTIST = '未知艺术家';
 
 /**
- * 安全的 decodeURIComponent（畸形百分号编码不抛异常，原样返回）。
+ * 安全的 decodeURIComponent（畸形百分号编码不抛 URIError，返回 null）。
  * @param {string} s
- * @returns {string}
+ * @returns {string|null} 解码结果；编码畸形时返回 null
  */
 function safeDecode(s) {
   try {
     return decodeURIComponent(String(s || ''));
   } catch {
-    return String(s || '');
+    return null;
   }
 }
 
@@ -53,7 +53,7 @@ export function encodeArtistId(name) {
 /**
  * 解析歌手 ID。
  * @param {string} id
- * @returns {string} 歌手名
+ * @returns {string|null} 歌手名；ID 编码畸形时返回 null
  */
 export function decodeArtistId(id) {
   const s = String(id || '');
@@ -73,19 +73,20 @@ export function encodeAlbumId(artist, album) {
 /**
  * 解析专辑 ID（兼容 lemon-music 原始 `artist::album` 格式）。
  * @param {string} id
- * @returns {{ artist: string, album: string }}
+ * @returns {{ artist: string, album: string }|null} 解析结果；ID 编码畸形时返回 null
  */
 export function decodeAlbumId(id) {
   let s = String(id || '');
   if (s.startsWith('al-')) s = s.slice(3);
   const idx = s.indexOf('::');
   if (idx < 0) {
-    return { artist: safeDecode(s), album: '' };
+    const artist = safeDecode(s);
+    return artist === null ? null : { artist, album: '' };
   }
-  return {
-    artist: safeDecode(s.slice(0, idx)),
-    album: safeDecode(s.slice(idx + 2)),
-  };
+  const artist = safeDecode(s.slice(0, idx));
+  const album = safeDecode(s.slice(idx + 2));
+  if (artist === null || album === null) return null;
+  return { artist, album };
 }
 
 /**

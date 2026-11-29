@@ -303,7 +303,11 @@ export function createRoutes(lemon) {
     if (!id) {
       return sendError(res, req, ERR.MISSING_PARAM, 'Required parameter id is missing.');
     }
-    const { artist, album } = decodeAlbumId(id);
+    const decoded = decodeAlbumId(id);
+    if (!decoded) {
+      return sendError(res, req, ERR.NOT_FOUND, 'Album not found.');
+    }
+    const { artist, album } = decoded;
     const tracks = await fetchAlbumTracks(artist, album);
     if (!tracks.length) {
       return sendError(res, req, ERR.NOT_FOUND, 'Album not found.');
@@ -414,16 +418,20 @@ export function createRoutes(lemon) {
 
     let filePath = '';
     if (isAlbumId(id)) {
-      const { artist, album } = decodeAlbumId(id);
-      const tracks = await fetchAlbumTracks(artist, album);
-      const withPic = tracks.find((t) => t.hasPicture) || tracks[0];
-      filePath = withPic?.filePath || '';
+      const decoded = decodeAlbumId(id);
+      if (decoded) {
+        const tracks = await fetchAlbumTracks(decoded.artist, decoded.album);
+        const withPic = tracks.find((t) => t.hasPicture) || tracks[0];
+        filePath = withPic?.filePath || '';
+      }
     } else if (isArtistId(id)) {
       const name = decodeArtistId(id);
-      const r = await lemon.getTracks({ artist: name, limit: 50 });
-      const tracks = r.data || [];
-      const withPic = tracks.find((t) => t.hasPicture) || tracks[0];
-      filePath = withPic?.filePath || '';
+      if (name) {
+        const r = await lemon.getTracks({ artist: name, limit: 50 });
+        const tracks = r.data || [];
+        const withPic = tracks.find((t) => t.hasPicture) || tracks[0];
+        filePath = withPic?.filePath || '';
+      }
     } else {
       const track = await lemon.getTrack(id);
       filePath = track?.filePath || '';
@@ -638,7 +646,7 @@ export function createRoutes(lemon) {
       if (albumId && isAlbumId(albumId)) {
         const favoriteAlbums = [...(current.favoriteAlbums || [])];
         const decoded = decodeAlbumId(albumId);
-        if (!favoriteAlbums.some((a) => String(a?.id) === albumId)) {
+        if (decoded && !favoriteAlbums.some((a) => String(a?.id) === albumId)) {
           favoriteAlbums.unshift({
             id: albumId,
             name: decoded.album || UNKNOWN_ALBUM,

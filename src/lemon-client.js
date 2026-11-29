@@ -9,10 +9,10 @@
  */
 
 /** 登录超时（毫秒） */
-const LOGIN_TIMEOUT_MS = 15000;
+const LOGIN_TIMEOUT_MS = 10000;
 
 /** API 请求整体超时（毫秒，JSON 响应应远快于此） */
-const REQUEST_TIMEOUT_MS = 20000;
+const REQUEST_TIMEOUT_MS = 10000;
 
 /** 音频流响应头超时（毫秒；body 一旦开始传输则不限时） */
 const STREAM_HEADER_TIMEOUT_MS = 30000;
