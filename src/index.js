@@ -40,6 +40,49 @@ async function main() {
   const app = express();
   app.disable('x-powered-by');
 
+  // CORS：浏览器端客户端（如 folia，前端在 :18080）跨域访问本代理（:7984）。
+  // 认证参数走 query / 自定义头，必须放行 Origin、预检 OPTIONS 与常用请求头，
+  // 否则浏览器一律报 "TypeError: Failed to fetch"。
+  app.use((req, res, next) => {
+    const origin = req.get('Origin');
+    if (origin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+    }
+    res.setHeader(
+      'Access-Control-Allow-Methods',
+      'GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD',
+    );
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      [
+        'Content-Type',
+        'Authorization',
+        'X-ND-Authorization',
+        'X-Api-Key',
+        'X-API-Key',
+        'apiKey',
+        'X-Subsonic-Authorization',
+        'X-Subsonic-User',
+        'X-Subsonic-Client',
+        'X-Subsonic-Version',
+        'Accept',
+        'Range',
+      ].join(', '),
+    );
+    res.setHeader(
+      'Access-Control-Expose-Headers',
+      'Content-Length, Content-Range, Accept-Ranges, X-Navidrome-Version',
+    );
+    res.setHeader('Access-Control-Max-Age', '86400');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   // Subsonic 客户端常用 form POST；也兼容 JSON body
   app.use(express.urlencoded({ extended: true, limit: '5mb' }));
   app.use(express.json({ limit: '5mb' }));
