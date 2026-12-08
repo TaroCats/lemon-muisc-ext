@@ -10,6 +10,11 @@ services:
       LEMON_USER: admin123
       LEMON_PASS: admin123
       PORT: "7984"
+      # Navidrome 原生 API（/api/* 与 /auth/*）
+      NAVIDROME_ENABLED: "true"
+      # NAVIDROME_SESSION_TTL_MS: "86400000"
+      # NAVIDROME_SESSION_SECRET: ""   # 留空则由 LEMON_PASS 派生
+      # NAVIDROME_SERVER_ID: lemon-muisc-ext
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:7984/rest/ping.view"]
       interval: 30s

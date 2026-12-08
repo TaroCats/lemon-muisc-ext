@@ -11,6 +11,7 @@
 import crypto from 'node:crypto';
 import { config } from './config.js';
 import { sendError, ERR } from './respond.js';
+import { navidromeSession } from './navidrome-auth.js';
 
 /** 允许无凭据探测的端点 */
 const PUBLIC_ENDPOINTS = new Set(['ping', 'getLicense']);
@@ -100,6 +101,15 @@ export function authMiddleware(req, res, next) {
   req.subsonicParams = params;
   const endpoint = extractEndpoint(req);
   req.subsonicEndpoint = endpoint;
+
+  // Navidrome apiKeyAuth 扩展：X-ND-Authorization / Authorization / ?apiKey=
+  // 携带有效 Navidrome 会话 token 时同样允许访问 Subsonic 端点。
+  const ndSession = navidromeSession(req);
+  if (ndSession) {
+    req.navidromeUser = ndSession.username;
+    next();
+    return;
+  }
 
   const result = authenticate(params);
   if (result.ok) {

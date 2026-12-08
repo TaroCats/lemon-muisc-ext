@@ -15,9 +15,10 @@ import express from 'express';
 import { config } from './config.js';
 import { LemonClient } from './lemon-client.js';
 import { createRoutes } from './routes.js';
+import { createNavidromeAuthRoutes, createNavidromeRoutes } from './navidrome-routes.js';
 
 /** 服务版本 */
-const SERVER_VERSION = '1.0.0';
+const SERVER_VERSION = '1.1.0';
 
 /**
  * 启动代理服务。
@@ -43,7 +44,14 @@ async function main() {
   app.use(express.urlencoded({ extended: true, limit: '5mb' }));
   app.use(express.json({ limit: '5mb' }));
 
+  // 前端协议 1：Subsonic / OpenSubsonic
   app.use('/rest', createRoutes(lemon));
+
+  // 前端协议 2：Navidrome 原生 REST API（/api/* 与 /auth/*）
+  if (config.navidromeEnabled) {
+    app.use('/api', createNavidromeRoutes(lemon));
+    app.use('/auth', createNavidromeAuthRoutes(lemon));
+  }
 
   // 根路径简易自述（便于健康检查与人工确认）
   app.get('/', (_req, res) => {
@@ -51,7 +59,9 @@ async function main() {
       ok: true,
       name: 'lemon-muisc-ext',
       version: SERVER_VERSION,
+      protocols: ['subsonic', 'navidrome'],
       subsonic: '/rest/*',
+      navidrome: config.navidromeEnabled ? '/api/*' : null,
       upstream: config.lemonHost,
     });
   });
@@ -62,8 +72,11 @@ async function main() {
   });
 
   app.listen(config.port, () => {
-    console.log(`[lemon-muisc-ext] Subsonic 代理已启动: :${config.port} → ${config.lemonHost}`);
-    console.log(`[lemon-muisc-ext] 服务地址示例: http://localhost:${config.port}/rest/ping.view`);
+    console.log(`[lemon-muisc-ext] 协议代理已启动: :${config.port} → ${config.lemonHost}`);
+    console.log(`[lemon-muisc-ext] Subsonic:   http://localhost:${config.port}/rest/ping.view`);
+    if (config.navidromeEnabled) {
+      console.log(`[lemon-muisc-ext] Navidrome:  POST http://localhost:${config.port}/api/auth/login`);
+    }
   });
 }
 

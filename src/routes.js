@@ -794,13 +794,15 @@ export function createRoutes(lemon) {
   // ========== OpenSubsonic 扩展 ==========
 
   endpoint('getOpenSubsonicExtensions', (req, res) => {
-    sendOk(res, req, {
-      openSubsonicExtensions: {
-        extension: [
-          { name: 'formPost', versions: [1] },
-        ],
-      },
-    });
+    // 与 Navidrome 客户端对齐：声明已实现的 OpenSubsonic 扩展。
+    // apiKeyAuth 由 /api/auth/login 签发的 token 提供（X-ND-Authorization / ?apiKey=）。
+    const extensions = [
+      { name: 'formPost', versions: [1] },
+    ];
+    if (config.navidromeEnabled) {
+      extensions.push({ name: 'apiKeyAuth', versions: [1] });
+    }
+    sendOk(res, req, { openSubsonicExtensions: { extension: extensions } });
   });
 
   // ========== 扫描 ==========
